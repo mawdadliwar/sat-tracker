@@ -8,6 +8,7 @@ import requests
 import streamlit as st
 
 from tracker_engine import parse_tle, compute_track, find_passes, fetch_group
+from pointing import decide
 
 st.set_page_config(page_title="Satellite Tracker", layout="wide")
 st.title("Ground Station Tracking")
@@ -135,6 +136,9 @@ def live_now_panel(df, passes, start):
     c3.metric("Distance", f"{rng:.0f} km")
     c4.metric("Doppler", f"{r['doppler_hz'] / 1000:+.2f} kHz")
     c5.metric("RX frequency", f"{r['rx_freq_mhz']:.4f} MHz")
+    state, paz, pel = decide(df, passes, now, min_el)
+    st.subheader("Antenna command: " + state)
+    st.code(f"AZ{paz:.1f},EL{pel:.1f}", language="text")
     if len(passes):
         nxt = passes[pd.to_datetime(passes["aos_utc"], utc=True) > now]
         if len(nxt):
