@@ -55,6 +55,12 @@ def compute_track(line1, line2, name, lat, lon, alt_m,
         "elevation_deg": np.asarray(alt.degrees),
         "slant_range_km": np.asarray(dist.km),
     })
+    rel = (satellite - station).at(times)
+    r, v = rel.position.km, rel.velocity.km_per_s
+    f0 = 437.825e6  # ISS downlink, Hz
+    df["range_rate_km_s"] = (r * v).sum(axis=0) / np.linalg.norm(r, axis=0)
+    df["doppler_hz"] = -df["range_rate_km_s"] / 299792.458 * f0
+    df["rx_freq_mhz"] = (f0 + df["doppler_hz"]) / 1e6
     df["above_min_elevation"] = df["elevation_deg"] >= min_el
     return df, satellite.epoch.utc_datetime()
 

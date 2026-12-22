@@ -56,7 +56,7 @@ def footprint(lat0, lon0, alt_km, min_el_deg, n=120):
 with st.sidebar:
     st.header("Setup")
     group = st.selectbox("Satellite group", ["weather", "noaa", "stations",
-                                              "amateur", "satnogs", "science", "cubesat"])
+                                              "amateur", "satnogs", "science", "cubesat"], index=2)
     try:
         sat_list = fetch_group(group)
     except Exception as exc:
@@ -64,13 +64,13 @@ with st.sidebar:
         st.warning(f"Could not load the satellite list: {exc}")
     if sat_list:
         labels = [f"{x['name']} ({x['norad_id']})" for x in sat_list]
-        default = next((i for i, l in enumerate(labels) if "METOP-B" in l), 0)
+        default = next((i for i, l in enumerate(labels) if "ISS (ZARYA)" in l), 0)
         pick = st.selectbox("Satellite (type to search)", labels, index=default)
         chosen = sat_list[labels.index(pick)]
         norad = chosen["norad_id"]
         name = chosen["name"]
     else:
-        norad = st.number_input("NORAD ID", value=38771, step=1)
+        norad = st.number_input("NORAD ID", value=25544, step=1)
         name = st.text_input("Satellite name (empty = auto from TLE)", "")
     source = st.radio("TLE source", ["tle.txt file", "CelesTrak (latest)", "Paste TLE"], index=1)
     pasted = ""
@@ -129,10 +129,12 @@ def live_now_panel(df, passes, start):
     rng = r["slant_range_km"]
     vis = "VISIBLE" if r["above_min_elevation"] else "below the elevation mask"
     st.write("**LIVE (UTC) " + now.strftime("%H:%M:%S") + "** - " + vis)
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Azimuth", f"{az:.1f}°")
     c2.metric("Elevation", f"{el:.1f}°")
     c3.metric("Distance", f"{rng:.0f} km")
+    c4.metric("Doppler", f"{r['doppler_hz'] / 1000:+.2f} kHz")
+    c5.metric("RX frequency", f"{r['rx_freq_mhz']:.4f} MHz")
     if len(passes):
         nxt = passes[pd.to_datetime(passes["aos_utc"], utc=True) > now]
         if len(nxt):
@@ -202,6 +204,16 @@ with tab_live:
                     oceancolor="#dbe9f6")
     fig.update_layout(height=520, margin=dict(l=0, r=0, t=0, b=0),
                       legend=dict(orientation="h", y=-0.05))
+    view = st.radio("Map view", ["3D globe", "Flat map"], horizontal=True)
+    globe = view == "3D globe"
+    fig.update_geos(projection_type="orthographic" if globe else "equirectangular",
+                    projection_rotation=dict(lon=float(row["satellite_longitude_deg"]) if globe else 0,
+                                             lat=float(row["satellite_latitude_deg"]) if globe else 0),
+                    showland=True, landcolor="#1f2a44", showocean=True, oceancolor="#0b1020",
+                    showcountries=True, countrycolor="#4b5d85", coastlinecolor="#6f86b8",
+                    bgcolor="rgba(0,0,0,0)")
+    fig.update_traces(textfont_color="white", selector=dict(name="Station"))
+    fig.update_layout(height=620, legend=dict(orientation="h"))
     st.plotly_chart(fig, use_container_width=True)
 
 # ------------------------------- Passes --------------------------------
