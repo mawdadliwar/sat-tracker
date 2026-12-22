@@ -1,11 +1,20 @@
+import time
 from datetime import timedelta
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+import requests
 from skyfield.api import EarthSatellite, load, wgs84
 
 _ts = load.timescale()
 
+TLE_CACHE_DIR = Path.home() / "sat_tracker" / "tle_cache"
 
+
+# ---------------------------------------------------------------------------
+# Single satellite (original code)
+# ---------------------------------------------------------------------------
 def parse_tle(text, norad_id=None):
     lines = [l.strip() for l in text.splitlines()
              if l.strip() and not l.lstrip().startswith("#")]
@@ -80,3 +89,91 @@ def find_passes(df, min_el=10.0):
             "partial": bool(s == 0 or e == len(mask) - 1),
         })
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Satellite groups (new)
+# ---------------------------------------------------------------------------
+def parse_tle_group(text):
+    # Reads a CelesTrak file: name line + line 1 + line 2, repeated.
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    sats = []
+    for i in range(1, len(lines) - 1):
+        if lines[i].startswith("1 ") and lines[i + 1].startswith("2 "):
+            l1, l2 = lines[i], lines[i + 1]
+            try:
+                if int(l1[2:7]) != int(l2[2:7]):
+                    continue
+                sats.append({"name": lines[i - 1], "norad_id": int(l1[2:7]),
+                             "line1": l1, "line2": l2})
+            except ValueError:
+                continue
+    return sats
+
+
+def fetch_group(group, max_age_hours=6):
+    # Downloads a CelesTrak group (weather, stations, amateur, ...) and caches it
+    # on disk so we do not hit the server on every run.
+    TLE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = TLE_CACHE_DIR / f"{group}.tle"
+    fresh = path.exists() and (time.time() - path.stat().st_mtime) < max_age_hours * 3600
+    if not fresh:
+        url = f"https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=tle"
+        try:
+            r = requests.get(url, timeout=20)
+            r.raise_for_status()
+            path.write_text(r.text)
+        except Exception as e:
+            if not path.exists():
+                raise RuntimeError(f"Could not download group '{group}': {e}")
+            # offline but we have an older cached copy: use it
+    return parse_tle_group(path.read_text())
+
+
+def find_group_passes(sats, lat, lon, alt_m, start_utc, end_utc, min_el=10.0):
+    # Passes of many satellites over the station, using Skyfield find_events
+    # (much faster than sampling every second for each satellite).
+    # Only complete passes (AOS, max, LOS all inside the window) are returned.
+    if end_utc <= start_utc:
+        raise ValueError("End time must be later than start time.")
+    station = wgs84.latlon(lat, lon, elevation_m=alt_m)
+    t0 = _ts.from_datetime(start_utc)
+    t1 = _ts.from_datetime(end_utc)
+
+    rows = []
+    for s in sats:
+        try:
+            sat = EarthSatellite(s["line1"], s["line2"], s["name"], _ts)
+            times, events = sat.find_events(station, t0, t1, altitude_degrees=min_el)
+        except Exception:
+            continue  # skip a bad TLE instead of crashing the whole table
+
+        cur = {}
+        for ti, ev in zip(times, events):
+            dt = ti.utc_datetime()
+            alt, az, _ = (sat - station).at(ti).altaz()
+            if ev == 0:  # rise above min_el
+                cur = {"aos": dt, "aos_az": float(az.degrees)}
+            elif ev == 1:  # culminate
+                cur["max_time"] = dt
+                cur["max_el"] = float(alt.degrees)
+            elif ev == 2:  # set below min_el
+                if "aos" in cur and "max_time" in cur:
+                    rows.append({
+                        "satellite": s["name"],
+                        "norad_id": s["norad_id"],
+                        "aos_utc": cur["aos"].isoformat().replace("+00:00", "Z"),
+                        "los_utc": dt.isoformat().replace("+00:00", "Z"),
+                        "max_el_deg": round(cur["max_el"], 2),
+                        "max_el_time_utc": cur["max_time"].isoformat().replace("+00:00", "Z"),
+                        "duration_s": int((dt - cur["aos"]).total_seconds()),
+                        "aos_az_deg": round(cur["aos_az"], 1),
+                        "los_az_deg": round(float(az.degrees), 1),
+                        "tle_epoch_utc": sat.epoch.utc_datetime().strftime("%Y-%m-%d"),
+                    })
+                cur = {}
+
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values("aos_utc").reset_index(drop=True)
+    return df

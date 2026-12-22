@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from tracker_engine import parse_tle, compute_track, find_passes
+from tracker_engine import parse_tle, compute_track, find_passes, fetch_group
 
 st.set_page_config(page_title="Satellite Tracker", layout="wide")
 st.title("Ground Station Tracking")
@@ -55,9 +55,24 @@ def footprint(lat0, lon0, alt_km, min_el_deg, n=120):
 # ------------------------------ Sidebar ------------------------------
 with st.sidebar:
     st.header("Setup")
-    norad = st.number_input("NORAD ID", value=38771, step=1)
-    name = st.text_input("Satellite name", "METOP-B")
-    source = st.radio("TLE source", ["tle.txt file", "CelesTrak (latest)", "Paste TLE"])
+    group = st.selectbox("Satellite group", ["weather", "noaa", "stations",
+                                              "amateur", "satnogs", "science", "cubesat"])
+    try:
+        sat_list = fetch_group(group)
+    except Exception as exc:
+        sat_list = []
+        st.warning(f"Could not load the satellite list: {exc}")
+    if sat_list:
+        labels = [f"{x['name']} ({x['norad_id']})" for x in sat_list]
+        default = next((i for i, l in enumerate(labels) if "METOP-B" in l), 0)
+        pick = st.selectbox("Satellite (type to search)", labels, index=default)
+        chosen = sat_list[labels.index(pick)]
+        norad = chosen["norad_id"]
+        name = chosen["name"]
+    else:
+        norad = st.number_input("NORAD ID", value=38771, step=1)
+        name = st.text_input("Satellite name (empty = auto from TLE)", "")
+    source = st.radio("TLE source", ["tle.txt file", "CelesTrak (latest)", "Paste TLE"], index=1)
     pasted = ""
     if source == "Paste TLE":
         pasted = st.text_area("TLE (2 lines)", height=120)
@@ -66,7 +81,7 @@ with st.sidebar:
     lon = st.number_input("Longitude (deg)", value=31.718333, format="%.6f")
     alt = st.number_input("Altitude (m)", value=208.0)
     min_el = st.number_input("Min elevation (deg)", value=10.0)
-    mode = st.radio("Mode", ["Planning (fixed day)", "Now (live clock)"])
+    mode = st.radio("Mode", ["Planning (fixed day)", "Now (live clock)"], index=1)
     st.subheader("Time window (UTC)")
     start_date = st.date_input("Start date", value=datetime(2026, 10, 17).date())
     hours = st.slider("Window (hours)", 1, 48, 24)
@@ -83,6 +98,9 @@ try:
     else:
         text = pasted
     line1, line2 = parse_tle(text, int(norad))
+    if not name.strip():
+        first = text.strip().splitlines()[0].strip()
+        name = first if not first.startswith(("1 ", "2 ")) else f"NORAD {int(norad)}"
 except Exception as exc:
     st.error(f"TLE problem: {exc}")
     st.stop()
