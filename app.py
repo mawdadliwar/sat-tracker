@@ -136,9 +136,6 @@ def live_now_panel(df, passes, start):
     c3.metric("Distance", f"{rng:.0f} km")
     c4.metric("Doppler", f"{r['doppler_hz'] / 1000:+.2f} kHz")
     c5.metric("RX frequency", f"{r['rx_freq_mhz']:.4f} MHz")
-    state, paz, pel = decide(df, passes, now, min_el)
-    st.subheader("Antenna command: " + state)
-    st.code(f"AZ{paz:.1f},EL{pel:.1f}", language="text")
     if len(passes):
         nxt = passes[pd.to_datetime(passes["aos_utc"], utc=True) > now]
         if len(nxt):
@@ -147,7 +144,7 @@ def live_now_panel(df, passes, start):
             s = int((pd.to_datetime(p["aos_utc"], utc=True) - now).total_seconds())
             st.write(f"Next pass in {s // 3600} h {s % 3600 // 60} min {s % 60} s - max elevation {mx} deg")
 
-tab_live, tab_pass, tab_export = st.tabs(["Live Tracking", "Passes", "Export / Handover"])
+tab_live, tab_mech, tab_pass = st.tabs(["Live Tracking", "Mechanical", "Passes"])
 
 # ---------------------------- Live Tracking ----------------------------
 with tab_live:
@@ -187,8 +184,6 @@ with tab_live:
     c2.metric("Elevation", f"{row['elevation_deg']:.1f}°")
     c3.metric("Altitude", f"{row['satellite_altitude_km']:.0f} km")
     c4.metric("Distance", f"{row['slant_range_km']:.0f} km")
-    st.code(f"AZ{row['azimuth_deg']:.1f},EL{row['elevation_deg']:.1f}", language="text")
-    st.caption("Preview of the serial packet for the MCU (format to be agreed with the MCU member).")
 
     full_track = st.checkbox("Show the full window track (all orbits)", value=False)
     if full_track:
@@ -295,28 +290,18 @@ def handover_table(df, passes):
     return pd.DataFrame(rows)
 
 
-with tab_export:
-    st.subheader("Files for the Task 1 checklist")
-    d1, d2, d3 = st.columns(3)
-    d1.download_button("tracking_results.csv", df.to_csv(index=False, float_format="%.6f"),
-                       "tracking_results.csv", "text/csv")
-    d2.download_button("pass_prediction.csv", passes.to_csv(index=False),
-                       "pass_prediction.csv", "text/csv")
-    d3.download_button("tle.txt (TLE used)", f"{line1}\n{line2}\n", "tle.txt", "text/plain")
+@st.fragment(run_every=1)
+def mech_panel():
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    s = now.replace(minute=0, second=0)
+    d, _, ps = run(line1, line2, name, lat, lon, alt, s.isoformat(), 25, min_el)
+    state, paz, pel = decide(d, ps, now, min_el)
+    st.subheader("Antenna command: " + state)
+    a, b = st.columns(2)
+    a.metric("Target azimuth", f"{paz:.1f}°")
+    b.metric("Target elevation", f"{pel:.1f}°")
+    st.code(f"AZ{paz:.1f},EL{pel:.1f}", language="text")
+    st.caption("Preview only: nothing is sent to the ESP32 yet.")
 
-    st.subheader("Handover to Task 2 (Mechanical Design)")
-    if passes.empty:
-        st.info("No passes in this window, nothing to hand over.")
-    else:
-        ho = handover_table(df, passes)
-        st.dataframe(ho, use_container_width=True, hide_index=True)
-        st.caption(f"Satellite {name} (NORAD {int(norad)}), station {lat:.6f}, {lon:.6f}, {alt:.0f} m, "
-                   f"elevation mask {min_el:.0f} deg. az_sweep_deg is the total azimuth travelled "
-                   "(sign = direction, no 0/360 jump). Rates are measured over 1 s steps, so a very "
-                   "high pass shows a very high azimuth rate near the zenith.")
-        k1, k2, k3 = st.columns(3)
-        k1.metric("Elevation range", f"{ho['el_min_deg'].min():.0f}° to {ho['el_max_deg'].max():.0f}°")
-        k2.metric("Max azimuth rate", f"{ho['max_az_rate_deg_s'].max():.2f} °/s")
-        k3.metric("Max elevation rate", f"{ho['max_el_rate_deg_s'].max():.2f} °/s")
-        st.download_button("handover_task2.csv", ho.to_csv(index=False),
-                           "handover_task2.csv", "text/csv")
+with tab_mech:
+    mech_panel()
