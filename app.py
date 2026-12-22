@@ -149,6 +149,22 @@ tab_live, tab_pass, tab_export = st.tabs(["Live Tracking", "Passes", "Export / H
 with tab_live:
     if now_utc is not None:
         live_now_panel(df, passes, start)
+    t_now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    old_df, _, old = run(line1, line2, name, lat, lon, alt, (t_now - timedelta(hours=24)).isoformat(), 24, min_el)
+    done = old[~old["partial"]] if len(old) else old
+    st.subheader("Last pass over the station")
+    if len(done):
+        p = done.iloc[-1]
+        r = old_df[old_df["timestamp_utc"] == p["max_el_time_utc"]].iloc[0]
+        st.write("AOS: " + p["aos_utc"] + "  |  LOS: " + p["los_utc"] + "  |  Values at max elevation: " + r["timestamp_utc"])
+        a, b, c, d = st.columns(4)
+        a.metric("Azimuth", f"{r.azimuth_deg:.1f}°")
+        b.metric("Elevation", f"{r.elevation_deg:.1f}°")
+        c.metric("Altitude", f"{r.satellite_altitude_km:.0f} km")
+        d.metric("Distance", f"{r.slant_range_km:.0f} km")
+    else:
+        st.info("No complete pass in the last 24 hours.")
+    st.subheader("Explore any time")
     default_idx = 0
     if len(passes):
         hit = df.index[df["timestamp_utc"] == passes.iloc[0]["max_el_time_utc"]]

@@ -92,6 +92,8 @@ def find_passes(df, min_el=10.0):
             "duration_s": int((t1 - t0).total_seconds()),
             "aos_az_deg": round(float(df["azimuth_deg"].iloc[s]), 1),
             "los_az_deg": round(float(df["azimuth_deg"].iloc[e]), 1),
+            "aos_rx_mhz": round(float(df["rx_freq_mhz"].iloc[s]), 4),
+            "los_rx_mhz": round(float(df["rx_freq_mhz"].iloc[e]), 4),
             "partial": bool(s == 0 or e == len(mask) - 1),
         })
     return pd.DataFrame(rows)
@@ -175,6 +177,8 @@ def find_group_passes(sats, lat, lon, alt_m, start_utc, end_utc, min_el=10.0):
                         "duration_s": int((dt - cur["aos"]).total_seconds()),
                         "aos_az_deg": round(cur["aos_az"], 1),
                         "los_az_deg": round(float(az.degrees), 1),
+            "aos_rx_mhz": round(float(df["rx_freq_mhz"].iloc[s]), 4),
+            "los_rx_mhz": round(float(df["rx_freq_mhz"].iloc[e]), 4),
                         "tle_epoch_utc": sat.epoch.utc_datetime().strftime("%Y-%m-%d"),
                     })
                 cur = {}
