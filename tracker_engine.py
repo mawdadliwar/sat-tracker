@@ -132,6 +132,9 @@ def fetch_group(group, max_age_hours=6):
             r.raise_for_status()
             path.write_text(r.text)
         except Exception as e:
+            backup = Path(__file__).parent / f"{group}_backup.tle"
+            if not path.exists() and backup.exists():
+                return parse_tle_group(backup.read_text())
             if not path.exists():
                 raise RuntimeError(f"Could not download group '{group}': {e}")
             # offline but we have an older cached copy: use it
