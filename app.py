@@ -94,8 +94,9 @@ try:
         try:
             text = fetch_tle(int(norad))
         except Exception:
-            text = TLE_FILE.with_name("tle_latest.txt").read_text(encoding="utf-8")
-            st.warning("CelesTrak is not reachable from this server - using the saved tle_latest.txt instead.")
+            saved = next((s for s in sat_list if s["norad_id"] == int(norad)), None)
+            text = saved["line1"] + "\n" + saved["line2"] if saved else TLE_FILE.with_name("tle_latest.txt").read_text(encoding="utf-8")
+            st.warning("CelesTrak is not reachable from this server - using saved orbit data instead.")
     else:
         text = pasted
     line1, line2 = parse_tle(text, int(norad))
