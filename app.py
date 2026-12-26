@@ -56,8 +56,7 @@ def footprint(lat0, lon0, alt_km, min_el_deg, n=120):
 # ------------------------------ Sidebar ------------------------------
 with st.sidebar:
     st.header("Setup")
-    group = st.selectbox("Satellite group", ["weather", "noaa", "stations",
-                                              "amateur", "satnogs", "science", "cubesat"], index=2)
+    group = st.selectbox("Satellite group", ["stations"], index=0)
     try:
         sat_list = fetch_group(group)
     except Exception as exc:
